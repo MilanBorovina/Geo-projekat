@@ -1,0 +1,34 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.matplotlib/
+.idea/
+.vscode/
+.DS_Store
+
+# Local database and geospatial inputs
+*.sql.dump
+*.backup
+data/raw/geofabrik/*
+data/raw/raster/*
+data/raw/labels/*
+data/processed/*
+data/exports/*
+
+# Generated models and outputs
+models/*
+outputs/figures/*
+outputs/rasters/*
+outputs/vectors/*
+outputs/metrics/*
+
+# Reproducible small examples are project artifacts
+!outputs/vectors/example_*.geojson
+
+# Keep empty directory markers
+!.gitkeep
