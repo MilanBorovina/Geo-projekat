@@ -77,7 +77,7 @@ def _json_value(value: Any) -> Any:
         if pd.isna(value):
             return None
     except (TypeError, ValueError):
-        pass
+        return str(value)
     if isinstance(value, (pd.Timestamp,)):
         return value.isoformat()
     if hasattr(value, "item"):

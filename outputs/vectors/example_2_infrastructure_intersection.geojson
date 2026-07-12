@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { "id": 1, "name": "Kej Novi Sad", "object_type": "embankment", "settlement_id": 1, "construction_year": 1965, "capacity": 50000, "risk_level": "medium", "right_id": 1, "right_flood_event_id": 1.0, "right_zone_name": "Demo zona Novi Sad", "right_risk_class": "high", "right_source": "Sinteticka klasifikacija", "right_confidence": 0.91, "right_area_ha": 125.0, "right_detected_at": "2026-04-16T12:00:00", "right_notes": "Nije zvanicna procena.", "area_m2": 0.0, "area_ha": 0.0, "area_km2": 0.0 }, "geometry": { "type": "Point", "coordinates": [ 19.852, 45.252 ] } },
+{ "type": "Feature", "properties": { "id": 3, "name": "Most Sremska Mitrovica", "object_type": "bridge", "settlement_id": 3, "construction_year": 1993, "capacity": 20000, "risk_level": "medium", "right_id": 2, "right_flood_event_id": 2.0, "right_zone_name": "Demo zona Srem", "right_risk_class": "extreme", "right_source": "Sinteticka klasifikacija", "right_confidence": 0.94, "right_area_ha": 210.0, "right_detected_at": "2026-04-17T13:00:00", "right_notes": "Nije zvanicna procena.", "area_m2": 0.0, "area_ha": 0.0, "area_km2": 0.0 }, "geometry": { "type": "Point", "coordinates": [ 19.612, 44.975 ] } }
+]
+}

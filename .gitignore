@@ -17,6 +17,7 @@ htmlcov/
 data/raw/geofabrik/*
 data/raw/raster/*
 data/raw/labels/*
+data/raw/official/*
 data/processed/*
 data/exports/*
 
@@ -29,6 +30,7 @@ outputs/metrics/*
 
 # Reproducible small examples are project artifacts
 !outputs/vectors/example_*.geojson
+!outputs/vectors/spatial_analysis_manifest.json
 
 # Keep empty directory markers
 !.gitkeep

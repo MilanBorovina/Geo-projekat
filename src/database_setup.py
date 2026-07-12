@@ -76,7 +76,7 @@ SCHEMA_STATEMENTS = (
         station_id INTEGER NOT NULL REFERENCES monitoring_stations(id)
             ON UPDATE CASCADE ON DELETE CASCADE,
         measured_at TIMESTAMP NOT NULL,
-        water_level_m NUMERIC(8, 2) CHECK (water_level_m IS NULL OR water_level_m >= 0),
+        water_level_m NUMERIC(8, 2),
         flow_rate_m3s NUMERIC(12, 2) CHECK (flow_rate_m3s IS NULL OR flow_rate_m3s >= 0),
         temperature_c NUMERIC(5, 2),
         alert_status VARCHAR(10) NOT NULL DEFAULT 'normal'
@@ -139,6 +139,10 @@ SCHEMA_STATEMENTS = (
     ALTER TABLE flood_zones
     ALTER COLUMN geom TYPE geometry(MultiPolygon, 4326)
     USING ST_Multi(geom);
+    """,
+    """
+    ALTER TABLE water_measurements
+    DROP CONSTRAINT IF EXISTS water_measurements_water_level_m_check;
     """,
 )
 
@@ -268,6 +272,46 @@ def verify_database() -> dict[str, object]:
 
         cursor.execute(
             """
+            SELECT tc.table_name, kcu.column_name, tc.constraint_name
+            FROM information_schema.table_constraints tc
+            JOIN information_schema.key_column_usage kcu
+              ON tc.constraint_name = kcu.constraint_name
+             AND tc.constraint_schema = kcu.constraint_schema
+            WHERE tc.constraint_type = 'PRIMARY KEY'
+              AND tc.table_schema = 'public'
+              AND tc.table_name = ANY(%s)
+            ORDER BY tc.table_name, kcu.ordinal_position;
+            """,
+            (list(TABLE_NAMES),),
+        )
+        result["primary_keys"] = [
+            {"table": table, "column": column, "name": name}
+            for table, column, name in cursor.fetchall()
+        ]
+
+        cursor.execute(
+            """
+            SELECT tab.relname AS table_name, idx.relname AS index_name,
+                   am.amname AS access_method
+            FROM pg_index pi
+            JOIN pg_class idx ON idx.oid = pi.indexrelid
+            JOIN pg_class tab ON tab.oid = pi.indrelid
+            JOIN pg_namespace ns ON ns.oid = tab.relnamespace
+            JOIN pg_am am ON am.oid = idx.relam
+            WHERE ns.nspname = 'public'
+              AND tab.relname = ANY(%s)
+              AND am.amname = 'gist'
+            ORDER BY tab.relname, idx.relname;
+            """,
+            (list(GEOMETRY_TABLES),),
+        )
+        result["spatial_indexes"] = [
+            {"table": table, "name": name, "method": method}
+            for table, name, method in cursor.fetchall()
+        ]
+
+        cursor.execute(
+            """
             SELECT indexname
             FROM pg_indexes
             WHERE schemaname = 'public' AND indexname = ANY(%s)
@@ -296,6 +340,18 @@ def verification_errors(result: dict[str, object]) -> list[str]:
             errors.append(f"Neispravna geometrija/SRID u tabeli {table}: {checks}")
     if len(result["foreign_keys"]) < 6:
         errors.append("Nisu pronadjeni svi ocekivani strani kljucevi.")
+    primary_key_tables = {item["table"] for item in result["primary_keys"]}
+    if primary_key_tables != set(TABLE_NAMES):
+        errors.append(
+            "Nedostaju primarni kljucevi: "
+            f"{sorted(set(TABLE_NAMES) - primary_key_tables)}"
+        )
+    spatial_index_tables = {item["table"] for item in result["spatial_indexes"]}
+    if spatial_index_tables != set(GEOMETRY_TABLES):
+        errors.append(
+            "Nedostaju GIST prostorni indeksi: "
+            f"{sorted(set(GEOMETRY_TABLES) - spatial_index_tables)}"
+        )
     if result["missing_indexes"]:
         errors.append(f"Nedostaju indeksi: {result['missing_indexes']}")
     return errors

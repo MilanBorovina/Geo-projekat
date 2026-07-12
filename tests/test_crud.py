@@ -1,5 +1,7 @@
 """Unit and database integration tests for the CRUD layer."""
 
+from uuid import uuid4
+
 import pytest
 
 from src.crud import (
@@ -13,6 +15,8 @@ from src.crud import (
     read_geodataframe,
     update,
 )
+
+pytestmark = pytest.mark.integration
 
 
 def test_rejects_unknown_table_and_column():
@@ -115,3 +119,64 @@ def test_point_coordinates_and_geojson_polygon():
     finally:
         delete("settlements", settlement_id)
         delete("flood_zones", zone_id)
+
+
+def test_crud_roundtrip_for_every_managed_table():
+    """Create an isolated FK graph, update/read every row, then delete in reverse."""
+    suffix = uuid4().hex[:8]
+    ids = {}
+    try:
+        ids["rivers"] = create("rivers", {
+            "name": f"Audit reka {suffix}", "river_type": "audit",
+            "length_km": 1, "average_flow_m3s": 1, "flood_risk": "low",
+            "description": "Privremeni integracioni zapis.",
+        }, geometry="LINESTRING(20 44,20.01 44.01)")
+        ids["settlements"] = create("settlements", {
+            "name": f"Audit naselje {suffix}", "municipality": "Audit",
+            "population": 10, "elevation_m": 90, "river_id": ids["rivers"],
+            "risk_level": "low",
+        }, longitude=20.005, latitude=44.005)
+        ids["monitoring_stations"] = create("monitoring_stations", {
+            "station_code": f"AUD-{suffix}", "name": "Audit stanica",
+            "river_id": ids["rivers"], "installation_date": "2026-01-01",
+            "station_status": "active", "description": "Privremeni zapis.",
+        }, longitude=20.004, latitude=44.004)
+        ids["water_measurements"] = create("water_measurements", {
+            "station_id": ids["monitoring_stations"], "measured_at": "2026-01-02 10:00:00",
+            "water_level_m": 1.2, "flow_rate_m3s": 2.3, "temperature_c": 10,
+            "alert_status": "normal", "source": "Audit test",
+        })
+        ids["infrastructure_objects"] = create("infrastructure_objects", {
+            "name": "Audit objekat", "object_type": "bridge",
+            "settlement_id": ids["settlements"], "construction_year": 2000,
+            "capacity": 10, "risk_level": "low",
+        }, longitude=20.006, latitude=44.006)
+        ids["flood_events"] = create("flood_events", {
+            "river_id": ids["rivers"], "event_date": "2026-01-03",
+            "severity": "low", "maximum_water_level_m": 1.5,
+            "affected_area_ha": 1, "description": "Audit dogadjaj",
+            "data_source": "Audit test",
+        })
+        ids["flood_zones"] = create("flood_zones", {
+            "flood_event_id": ids["flood_events"], "zone_name": f"Audit zona {suffix}",
+            "risk_class": "low", "source": "Audit test", "confidence": 0.5,
+            "area_ha": 1, "detected_at": "2026-01-03 10:00:00", "notes": "Audit",
+        }, geometry="MULTIPOLYGON(((20 44,20.01 44,20.01 44.01,20 44.01,20 44)))")
+
+        update_columns = {
+            "rivers": ("description", "Izmenjeno"),
+            "settlements": ("population", 11),
+            "monitoring_stations": ("description", "Izmenjeno"),
+            "water_measurements": ("source", "Izmenjeno"),
+            "infrastructure_objects": ("capacity", 11),
+            "flood_events": ("description", "Izmenjeno"),
+            "flood_zones": ("notes", "Izmenjeno"),
+        }
+        for table, row_id in ids.items():
+            column, value = update_columns[table]
+            assert update(table, row_id, {column: value})
+            assert read_by_id(table, row_id)[column] == value
+    finally:
+        for table in ("flood_zones", "water_measurements", "infrastructure_objects", "flood_events", "monitoring_stations", "settlements", "rivers"):
+            if table in ids:
+                delete(table, ids[table])

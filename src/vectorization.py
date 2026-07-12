@@ -109,16 +109,19 @@ def vectorize_flood_raster(
     *,
     probability_raster_path: Path | str | None = None,
     minimum_area_m2: float = 1_000,
-    metric_crs: str = DEFAULT_METRIC_CRS,
+    metric_crs: str | None = None,
     source_raster_name: str | None = None,
     model_name: str = "flood_random_forest",
     output_path: Path | str | None = None,
     dissolve_adjacent: bool = True,
+    minimum_confidence: float = 0.0,
     synthetic_demo: bool = False,
 ) -> gpd.GeoDataFrame:
     """Polygonize class 1, merge neighbours, filter area and save GeoJSON."""
     if minimum_area_m2 < 0:
         raise VectorizationError("Minimalna povrsina ne moze biti negativna.")
+    if not 0 <= minimum_confidence <= 1:
+        raise VectorizationError("Minimalni confidence mora biti izmedju 0 i 1.")
     classified_raster_path = Path(classified_raster_path)
     raw_geometries, source_crs = _polygonize_flood_blocks(classified_raster_path)
     if not raw_geometries:
@@ -145,6 +148,10 @@ def vectorize_flood_raster(
             if part.geom_type == "Polygon"
         ]
     source_frame = gpd.GeoDataFrame(geometry=geometries, crs=source_crs)
+    if metric_crs is None:
+        metric_crs = source_frame.estimate_utm_crs()
+        if metric_crs is None:
+            raise VectorizationError("Metricki CRS nije moguce automatski odrediti.")
     metric = source_frame.to_crs(metric_crs)
     metric["area_m2"] = metric.geometry.area.astype(float)
     metric = metric[metric["area_m2"] >= minimum_area_m2].copy()
@@ -172,6 +179,12 @@ def vectorize_flood_raster(
     metric["area_ha"] = metric["area_m2"] / 10_000
     metric["area_km2"] = metric["area_m2"] / 1_000_000
     metric["confidence"] = confidences
+    if probability_dataset is not None:
+        keep = metric["confidence"].fillna(-1) >= minimum_confidence
+        metric = metric.loc[keep].copy()
+        confidences = list(metric["confidence"])
+    if metric.empty:
+        return gpd.GeoDataFrame(metric, geometry="geometry", crs=metric_crs).to_crs(4326)
     metric["risk_class"] = [
         _risk_class(area, confidence)
         for area, confidence in zip(metric["area_ha"], confidences)
@@ -207,6 +220,9 @@ def insert_flood_zones(
     zones: gpd.GeoDataFrame,
     *,
     notes: str | None = None,
+    detection_name: str | None = None,
+    source: str | None = None,
+    flood_event_id: int | None = None,
 ) -> dict[str, int]:
     """Upsert detected MultiPolygon zones into the application flood_zones table."""
     if zones.empty:
@@ -223,8 +239,9 @@ def insert_flood_zones(
             geometry = row.geometry
             if geometry.geom_type == "Polygon":
                 geometry = MultiPolygon([geometry])
-            zone_name = str(row.get("detection_id") or f"ml_zone_{row.name}")
-            source = str(row.get("source_raster") or "ML raster")
+            detection_id = str(row.get("detection_id") or f"ml_zone_{row.name}")
+            zone_name = f"{detection_name}_{row.name + 1:05d}" if detection_name else detection_id
+            row_source = str(source or row.get("source_raster") or "ML raster")
             confidence = row.get("confidence")
             confidence = None if confidence is None or np.isnan(confidence) else float(confidence)
             area_ha = float(row.get("area_ha", 0))
@@ -239,7 +256,7 @@ def insert_flood_zones(
                 INSERT INTO flood_zones
                     (flood_event_id, zone_name, risk_class, source, confidence,
                      area_ha, detected_at, notes, geom)
-                VALUES (NULL, %s, %s, %s, %s, %s, %s, %s,
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s,
                         ST_Multi(ST_GeomFromText(%s, 4326)))
                 ON CONFLICT (zone_name) DO UPDATE SET
                     risk_class = EXCLUDED.risk_class,
@@ -251,9 +268,10 @@ def insert_flood_zones(
                     geom = EXCLUDED.geom;
                 """,
                 (
+                    flood_event_id,
                     zone_name,
                     str(row["risk_class"]),
-                    source,
+                    row_source,
                     confidence,
                     area_ha,
                     detected_at,

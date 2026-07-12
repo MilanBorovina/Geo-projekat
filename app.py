@@ -82,6 +82,8 @@ with column_3:
 
 st.divider()
 st.write(
-    "Podaci prikazani u aplikaciji su sinteticni demonstracioni podaci i ne "
-    "predstavljaju zvanicna hidroloska merenja ili procene rizika."
+    "Pocetni seed i ML demo podaci su sinteticki. Dodatni RHMZ dnevni zapisi "
+    "i Copernicus EMSR086 zone imaju zvanicno poreklo, dok je Sen1Floods11 "
+    "stvarni benchmark uzorak iz Bolivije. Aplikacija nije operativni sistem "
+    "za upozoravanje na poplave."
 )

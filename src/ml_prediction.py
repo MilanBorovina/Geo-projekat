@@ -65,6 +65,7 @@ def predict_raster(
     bundle = load_model_bundle(model_path)
     model = bundle["model"]
     mapping = ChannelMapping.from_mapping(bundle["channel_mapping"])
+    feature_options = bundle.get("feature_options", {})
     output_directory = Path(output_directory)
     output_directory.mkdir(parents=True, exist_ok=True)
     raster_path = Path(raster_path)
@@ -127,7 +128,13 @@ def predict_raster(
                             class_index = classes.index(1)
                     for _, window in source.block_windows(1):
                         block = source.read(window=window, masked=True)
-                        features, names = build_feature_matrix(block.filled(np.nan), mapping)
+                        features, names = build_feature_matrix(
+                            block.filled(np.nan), mapping,
+                            selected_bands=feature_options.get("selected_bands"),
+                            use_ndwi=feature_options.get("use_ndwi", True),
+                            use_mndwi=feature_options.get("use_mndwi", True),
+                            use_ndvi=feature_options.get("use_ndvi", True),
+                        )
                         if tuple(names) != tuple(bundle["feature_names"]):
                             raise MLPredictionError(
                                 "Atributi predikcije se ne poklapaju sa trening konfiguracijom."

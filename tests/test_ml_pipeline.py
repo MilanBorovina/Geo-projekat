@@ -33,6 +33,11 @@ def test_channel_mapping_indices_and_input_validation(tmp_path):
     assert features.shape == (64, 8)
     assert names == ("blue", "green", "red", "nir", "swir1", "ndwi", "mndwi", "ndvi")
     assert np.isfinite(features).all()
+    selected, selected_names = build_feature_matrix(
+        data, mapping, selected_bands=[2, 4], use_mndwi=False, use_ndvi=False
+    )
+    assert selected_names == ("green", "nir", "ndwi")
+    assert selected.shape == (64, 3)
 
     shifted_path = tmp_path / "shifted_labels.tif"
     with rasterio.open(mask_path) as labels:

@@ -1,0 +1,57 @@
+[
+  {
+    "file": "example_1_river_buffer.geojson",
+    "operation": "river_buffer",
+    "crs": "EPSG:4326",
+    "feature_count": 5,
+    "all_geometries_valid": true,
+    "total_area_m2": 8812405791.647043,
+    "maximum_distance_m": null,
+    "displayable": true,
+    "saved": true
+  },
+  {
+    "file": "example_2_infrastructure_intersection.geojson",
+    "operation": "intersects",
+    "crs": "EPSG:4326",
+    "feature_count": 2,
+    "all_geometries_valid": true,
+    "total_area_m2": 0.0,
+    "maximum_distance_m": null,
+    "displayable": true,
+    "saved": true
+  },
+  {
+    "file": "example_3_settlements_clip.geojson",
+    "operation": "clip",
+    "crs": "EPSG:4326",
+    "feature_count": 5,
+    "all_geometries_valid": true,
+    "total_area_m2": 0.0,
+    "maximum_distance_m": null,
+    "displayable": true,
+    "saved": true
+  },
+  {
+    "file": "example_4_safe_area.geojson",
+    "operation": "difference",
+    "crs": "EPSG:4326",
+    "feature_count": 1,
+    "all_geometries_valid": true,
+    "total_area_m2": 155719055965.22775,
+    "maximum_distance_m": null,
+    "displayable": true,
+    "saved": true
+  },
+  {
+    "file": "example_5_infrastructure_near_rivers.geojson",
+    "operation": "distance_within",
+    "crs": "EPSG:4326",
+    "feature_count": 6,
+    "all_geometries_valid": true,
+    "total_area_m2": 0.0,
+    "maximum_distance_m": 7321.573253382786,
+    "displayable": true,
+    "saved": true
+  }
+]

@@ -120,10 +120,15 @@ def render_style_controls(
             format_func=lambda value: "Jedna boja" if value is None else value,
             key=f"style_column_{key}",
         )
+        preferred_tooltips = [
+            column for column in
+            ("id", "zone_name", "risk_class", "confidence", "area_ha", "source", "detected_at")
+            if column in columns
+        ] if layer_name == "ML flood zones" else columns[: min(4, len(columns))]
         tooltip_fields = st.multiselect(
             "Tooltip atributi",
             columns,
-            default=columns[: min(4, len(columns))],
+            default=preferred_tooltips,
             key=f"style_tooltips_{key}",
         )
         numeric_bins = st.slider(
@@ -175,6 +180,34 @@ with map_tab:
     for label, frame in st.session_state["external_layers"].items():
         available_layers[f"Geofabrik | {label}"] = (frame, "#65717E")
 
+    flood_frame = database_layers.get("Poplavne zone")
+    if flood_frame is not None and not flood_frame.empty:
+        ml_mask = (
+            flood_frame.get("notes", pd.Series("", index=flood_frame.index)).fillna("").str.contains("ML", case=False)
+            | flood_frame.get("zone_name", pd.Series("", index=flood_frame.index)).fillna("").str.startswith("ml_")
+        )
+        ml_frame = flood_frame.loc[ml_mask].copy()
+        if not ml_frame.empty:
+            with st.expander("Filteri ML poplavnih zona", expanded=False):
+                filter_cols = st.columns(4)
+                dates = pd.to_datetime(ml_frame["detected_at"], errors="coerce", utc=True)
+                valid_dates = dates.dropna()
+                start_default = valid_dates.min().date() if not valid_dates.empty else pd.Timestamp.now().date()
+                end_default = valid_dates.max().date() if not valid_dates.empty else pd.Timestamp.now().date()
+                date_range = filter_cols[0].date_input("Datum detekcije", (start_default, end_default), key="ml_map_dates")
+                risks = filter_cols[1].multiselect("risk_class", sorted(ml_frame["risk_class"].dropna().unique()), default=sorted(ml_frame["risk_class"].dropna().unique()), key="ml_map_risks")
+                min_area = filter_cols[2].number_input("Minimalna povrsina (ha)", 0.0, value=0.0, key="ml_map_area")
+                min_confidence = filter_cols[3].slider("Minimalni confidence", 0.0, 1.0, 0.0, 0.01, key="ml_map_confidence")
+                if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
+                    ml_frame = ml_frame[(dates.dt.date >= date_range[0]) & (dates.dt.date <= date_range[1])]
+                ml_frame = ml_frame[ml_frame["risk_class"].isin(risks)]
+                ml_frame = ml_frame[pd.to_numeric(ml_frame["area_ha"], errors="coerce").fillna(0) >= min_area]
+                ml_frame = ml_frame[pd.to_numeric(ml_frame["confidence"], errors="coerce").fillna(0) >= min_confidence]
+            available_layers["ML flood zones"] = (ml_frame, "#D22F27")
+    current_ml = st.session_state.get("ml_current_geojson")
+    if current_ml is not None and not current_ml.empty:
+        available_layers["Trenutni ML GeoJSON"] = (current_ml, "#FF8C00")
+
     selected_layers = st.multiselect(
         "Slojevi na mapi",
         list(available_layers),
@@ -182,6 +215,21 @@ with map_tab:
         key="map_selected_layers",
     )
     active_preview = st.session_state.get("raster_preview")
+    ml_prediction = st.session_state.get("ml_prediction")
+    ml_previews = {}
+    if ml_prediction is not None:
+        try:
+            ml_previews["ML classified raster"] = create_raster_preview(
+                ml_prediction.classified_raster_path, bands=(1,), mode="single",
+                colormap="classified", max_size=1024,
+            )
+            if ml_prediction.probability_raster_path:
+                ml_previews["ML probability raster"] = create_raster_preview(
+                    ml_prediction.probability_raster_path, bands=(1,), mode="single",
+                    colormap="blues", max_size=1024,
+                )
+        except RasterProcessingError as exc:
+            st.warning(f"ML raster overlay nije dostupan: {exc}")
     raster_enabled = False
     raster_opacity = 0.7
     raster_as_basemap = False
@@ -198,6 +246,18 @@ with map_tab:
             "Uloga rastera", ("Overlay", "Podloga"), key="map_raster_role"
         )
         raster_as_basemap = raster_role == "Podloga"
+    enabled_ml_rasters = []
+    ml_raster_opacity = 0.65
+    if ml_previews:
+        ml_controls = st.columns(2)
+        enabled_ml_rasters = ml_controls[0].multiselect(
+            "ML raster slojevi", list(ml_previews), default=list(ml_previews),
+            key="map_ml_rasters",
+        )
+        ml_raster_opacity = ml_controls[1].slider(
+            "Providnost ML rastera", 0.0, 1.0, 0.65, 0.05,
+            key="map_ml_raster_opacity",
+        )
     map_limits = st.columns([1, 1, 2])
     max_map_features = map_limits[0].selectbox(
         "Maksimum po sloju", [500, 1_000, 5_000, 10_000], index=1
@@ -233,6 +293,11 @@ with map_tab:
         if auto_zoom_layer == "Raster preview":
             south_west, north_east = active_preview.bounds
             zoom_bounds = [south_west[1], south_west[0], north_east[1], north_east[0]]
+    for layer_name in enabled_ml_rasters:
+        add_raster_overlay(
+            map_object, ml_previews[layer_name], layer_name=layer_name,
+            opacity=ml_raster_opacity, as_basemap=False,
+        )
     render_reports = []
     for layer_name in selected_layers:
         frame, _ = available_layers[layer_name]

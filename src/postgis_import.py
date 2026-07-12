@@ -112,7 +112,7 @@ def _python_value(value: Any) -> Any:
         if not hasattr(missing, "__len__") and bool(missing):
             return None
     except (TypeError, ValueError):
-        pass
+        return str(value)
     if hasattr(value, "item"):
         value = value.item()
     if isinstance(value, pd.Timestamp):

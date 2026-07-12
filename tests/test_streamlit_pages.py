@@ -63,7 +63,11 @@ def test_ml_page_loads_configuration_tabs():
     app = run_page("pages/6_ML_Flood_Detection.py")
     assert app.title[0].value == "ML detekcija poplava"
     assert [tab.label for tab in app.tabs] == [
-        "Sinteticki demo",
-        "Sopstveni podaci",
-        "Rezultati",
+        "1 Podaci",
+        "2 Kanali",
+        "3 Trening",
+        "4 Predikcija",
+        "5 Vektorizacija",
+        "6 PostGIS",
+        "7 Atributi",
     ]

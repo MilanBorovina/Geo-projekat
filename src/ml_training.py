@@ -205,6 +205,11 @@ def align_mask_to_raster(
 def build_feature_matrix(
     band_data: np.ndarray,
     channel_mapping: ChannelMapping | Mapping[str, int | None] | None,
+    *,
+    selected_bands: Sequence[int] | None = None,
+    use_ndwi: bool = True,
+    use_mndwi: bool = True,
+    use_ndvi: bool = True,
 ) -> tuple[np.ndarray, tuple[str, ...]]:
     """Flatten all bands and append NDWI/MNDWI/NDVI when inputs exist."""
     if band_data.ndim != 3:
@@ -215,11 +220,16 @@ def build_feature_matrix(
         else ChannelMapping.from_mapping(channel_mapping)
     )
     mapping.validate(band_data.shape[0])
+    selected = tuple(selected_bands or range(1, band_data.shape[0] + 1))
+    if not selected or len(set(selected)) != len(selected):
+        raise MLTrainingError("Izaberite najmanje jedan jedinstven raster kanal.")
+    if min(selected) < 1 or max(selected) > band_data.shape[0]:
+        raise MLTrainingError("Izabrani raster kanal je van opsega.")
     reverse = {number: name for name, number in mapping.as_dict().items()}
     features = []
     names = []
     data = band_data.astype("float32", copy=False)
-    for band_number in range(1, data.shape[0] + 1):
+    for band_number in selected:
         features.append(data[band_number - 1].reshape(-1))
         names.append(reverse.get(band_number, f"band_{band_number}"))
 
@@ -237,13 +247,13 @@ def build_feature_matrix(
         )
         return (first - second) / safe_denominator
 
-    if "green" in semantic and "nir" in semantic:
+    if use_ndwi and "green" in semantic and "nir" in semantic:
         features.append(normalized_difference(semantic["green"], semantic["nir"]))
         names.append("ndwi")
-    if "green" in semantic and "swir1" in semantic:
+    if use_mndwi and "green" in semantic and "swir1" in semantic:
         features.append(normalized_difference(semantic["green"], semantic["swir1"]))
         names.append("mndwi")
-    if "nir" in semantic and "red" in semantic:
+    if use_ndvi and "nir" in semantic and "red" in semantic:
         features.append(normalized_difference(semantic["nir"], semantic["red"]))
         names.append("ndvi")
     return np.column_stack(features).astype("float32"), tuple(names)
@@ -273,6 +283,11 @@ def collect_balanced_training_samples(
     *,
     max_training_pixels: int = 100_000,
     random_state: int = 42,
+    selected_bands: Sequence[int] | None = None,
+    use_ndwi: bool = True,
+    use_mndwi: bool = True,
+    use_ndvi: bool = True,
+    balance_classes: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, tuple[str, ...], dict[int, int]]:
     """Read aligned windows and retain a balanced bounded sample per class."""
     metadata = validate_raster_mask(raster_path, mask_path)
@@ -284,7 +299,7 @@ def collect_balanced_training_samples(
         else ChannelMapping.from_mapping(channel_mapping)
     )
     mapping.validate(metadata["band_count"])
-    capacity = max_training_pixels // 2
+    capacity = max_training_pixels // 2 if balance_classes else max_training_pixels
     rng = np.random.default_rng(random_state)
     samples: dict[int, np.ndarray | None] = {0: None, 1: None}
     priorities: dict[int, np.ndarray | None] = {0: None, 1: None}
@@ -295,7 +310,11 @@ def collect_balanced_training_samples(
             band_block = raster.read(window=window, masked=True)
             label_block = labels.read(1, window=window)
             feature_block, feature_names = build_feature_matrix(
-                band_block.filled(np.nan), mapping
+                band_block.filled(np.nan), mapping,
+                selected_bands=selected_bands,
+                use_ndwi=use_ndwi,
+                use_mndwi=use_mndwi,
+                use_ndvi=use_ndvi,
             )
             raster_invalid = np.ma.getmaskarray(band_block).any(axis=0).reshape(-1)
             label_flat = label_block.reshape(-1)
@@ -313,17 +332,26 @@ def collect_balanced_training_samples(
                     )
     if samples[0] is None or samples[1] is None:
         raise MLTrainingError("Posle uklanjanja NoData/NaN vrednosti nisu ostale obe klase.")
-    balanced_count = min(len(samples[0]), len(samples[1]), capacity)
-    if balanced_count < 2:
+    if balance_classes:
+        class_sizes = {value: min(len(samples[value]), capacity) for value in (0, 1)}
+        shared = min(min(class_sizes.values()), max_training_pixels // 2)
+        class_sizes = {0: shared, 1: shared}
+    else:
+        available = len(samples[0]) + len(samples[1])
+        class_sizes = {
+            value: min(len(samples[value]), max(2, int(max_training_pixels * len(samples[value]) / available)))
+            for value in (0, 1)
+        }
+    if min(class_sizes.values()) < 2:
         raise MLTrainingError("Nema dovoljno validnih piksela u obe klase.")
-    class_zero = samples[0][:balanced_count]
-    class_one = samples[1][:balanced_count]
+    class_zero = samples[0][:class_sizes[0]]
+    class_one = samples[1][:class_sizes[1]]
     x = np.vstack((class_zero, class_one))
     y = np.concatenate(
-        (np.zeros(balanced_count, dtype=np.uint8), np.ones(balanced_count, dtype=np.uint8))
+        (np.zeros(len(class_zero), dtype=np.uint8), np.ones(len(class_one), dtype=np.uint8))
     )
     order = rng.permutation(len(y))
-    counts = {0: balanced_count, 1: balanced_count}
+    counts = {0: len(class_zero), 1: len(class_one)}
     return x[order], y[order], feature_names, counts
 
 
@@ -355,6 +383,11 @@ def train_random_forest(
     metrics_directory: Path | str = DEFAULT_METRICS_DIRECTORY,
     figures_directory: Path | str = DEFAULT_FIGURES_DIRECTORY,
     synthetic_demo: bool = False,
+    selected_bands: Sequence[int] | None = None,
+    use_ndwi: bool = True,
+    use_mndwi: bool = True,
+    use_ndvi: bool = True,
+    balance_classes: bool = True,
 ) -> TrainingResult:
     """Train/evaluate RandomForestClassifier and save all required artifacts."""
     if n_estimators <= 0 or min_samples_leaf <= 0:
@@ -372,6 +405,11 @@ def train_random_forest(
         mapping,
         max_training_pixels=max_training_pixels,
         random_state=random_state,
+        selected_bands=selected_bands,
+        use_ndwi=use_ndwi,
+        use_mndwi=use_mndwi,
+        use_ndvi=use_ndvi,
+        balance_classes=balance_classes,
     )
     x_train, x_test, y_train, y_test = train_test_split(
         x,
@@ -384,7 +422,7 @@ def train_random_forest(
         n_estimators=n_estimators,
         max_depth=max_depth,
         min_samples_leaf=min_samples_leaf,
-        class_weight="balanced",
+        class_weight="balanced" if balance_classes else None,
         n_jobs=-1,
         random_state=random_state,
     )
@@ -399,6 +437,14 @@ def train_random_forest(
         output_dict=True,
         zero_division=0,
     )
+    source_metadata = validate_raster_mask(raster_path, mask_path)
+    feature_options = {
+        "selected_bands": list(selected_bands or range(1, source_metadata["band_count"] + 1)),
+        "use_ndwi": use_ndwi,
+        "use_mndwi": use_mndwi,
+        "use_ndvi": use_ndvi,
+        "balance_classes": balance_classes,
+    }
     metrics = {
         "accuracy": accuracy_score(y_test, predictions),
         "precision": precision_score(y_test, predictions, zero_division=0),
@@ -411,6 +457,7 @@ def train_random_forest(
         "test_pixels": len(y_test),
         "class_counts": class_counts,
         "synthetic_demo": synthetic_demo,
+        "feature_options": feature_options,
     }
 
     model_directory = Path(model_directory)
@@ -426,13 +473,13 @@ def train_random_forest(
     importance_csv_path = metrics_directory / f"{model_name}_feature_importance.csv"
     importance_png_path = figures_directory / f"{model_name}_feature_importance.png"
 
-    source_metadata = validate_raster_mask(raster_path, mask_path)
     configuration = {
         "model_name": model_name,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "channel_mapping": mapping.as_dict(),
         "feature_names": list(feature_names),
         "raster_band_count": source_metadata["band_count"],
+        "feature_options": feature_options,
         "label_values": {"non_flooded": 0, "flooded": 1, "nodata": 255},
         "hyperparameters": model.get_params(),
         "source_raster": str(Path(raster_path).resolve()),
@@ -445,6 +492,7 @@ def train_random_forest(
         "feature_names": feature_names,
         "channel_mapping": mapping.as_dict(),
         "raster_band_count": source_metadata["band_count"],
+        "feature_options": feature_options,
     }
     joblib.dump(bundle, model_path)
     configuration_path.write_text(

@@ -1,0 +1,60 @@
+{
+  "warning": "Real public data. Sen1Floods11 sample is Bolivia, not Serbia; do not present it as Serbian coverage.",
+  "rhmz": {
+    "observed_at": "2026-07-12T06:00:00",
+    "source_rows": 12,
+    "matched_and_upserted": 4,
+    "source_url": "https://www.hidmet.gov.rs/eng/osmotreni/stanje_voda.php",
+    "html_sha256": "f5ae3562a25a8b3e90544a4c8e11dda0844dfe7bbfdc98fa4f6a40c251bfd18d"
+  },
+  "cems_emsr086": {
+    "source_features": 8,
+    "flood_zones_upserted": 8,
+    "audit_table": {
+      "table": "gis_cems_emsr086_loznica",
+      "inserted_rows": 8,
+      "total_rows": 8,
+      "column_mapping": {
+        "interpret": "interpret",
+        "subtype": "subtype",
+        "txt": "txt"
+      },
+      "srid": 4326
+    },
+    "source_url": "https://mapping.emergency.copernicus.eu/activations/EMSR086/",
+    "zip_source": "https://mapping.emergency.copernicus.eu/activations/EMSR086/",
+    "zip_sha256": "0d5e4aa21a5ac38179b81c1a4a50d5ad849641cb914727daf06c190314e29c0a"
+  },
+  "sen1floods11": {
+    "label_path": "/home/student/Desktop/semestar_6/geo_projekat/flood_monitoring_gis/data/raw/labels/official/sen1floods11/Bolivia_103757_LabelHand_0_1_255.tif",
+    "validation": {
+      "crs": "EPSG:4326",
+      "width": 512,
+      "height": 512,
+      "band_count": 2,
+      "transform": [
+        8.983152841195215e-05,
+        0.0,
+        -65.26512067407877,
+        0.0,
+        -8.983152841195215e-05,
+        -14.212066446998126,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "valid_label_pixels": 88077,
+      "classes": [
+        0,
+        1
+      ]
+    },
+    "dataset_url": "https://github.com/cloudtostreet/Sen1Floods11",
+    "raster_sha256": "d7c7630e6540b3d32b063ed079d73e55c95b1c0347f5d94257b2b7300befb4c8",
+    "original_label_sha256": "3a48e1af6d70db96895a3a196dc86e6264c97772d85308039b0a2095e3154b6e",
+    "prepared_label_sha256": "d73aed2a5608605409a49dea042a4ee7719344d8085aeff64acc70fdd144171b",
+    "location": "Bolivia",
+    "sensor": "Sentinel-1 SAR, VV/VH",
+    "label_quality": "Sen1Floods11 hand-labeled QC mask"
+  }
+}
